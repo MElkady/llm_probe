@@ -87,18 +87,36 @@ def render_summary(meta: RunMeta, metrics: RunMetrics) -> str:
         f"- **Timestamp:** {meta.timestamp}",
         f"- **Status:** {status}",
         "",
-        "| Metric | Value |",
-        "| --- | --- |",
-        f"| TTFT p50 (ms) | {_fmt(metrics.ttft_p50_ms)} |",
-        f"| TTFT p95 (ms) | {_fmt(metrics.ttft_p95_ms)} |",
-        f"| Output tokens/s (mean) | {_fmt(metrics.output_tokens_per_s_mean)} |",
-        f"| Successful | {metrics.successful} |",
-        f"| Errored | {metrics.errored} |",
-        f"| Incomplete | {metrics.incomplete} |",
-        f"| Wall time (s) | {_fmt(metrics.wall_seconds)} |",
+        *render_table(
+            ["Metric", "Value"],
+            [
+                ["TTFT p50 (ms)", _fmt(metrics.ttft_p50_ms)],
+                ["TTFT p95 (ms)", _fmt(metrics.ttft_p95_ms)],
+                ["Output tokens/s (mean)", _fmt(metrics.output_tokens_per_s_mean)],
+                ["Successful", str(metrics.successful)],
+                ["Errored", str(metrics.errored)],
+                ["Incomplete", str(metrics.incomplete)],
+                ["Wall time (s)", _fmt(metrics.wall_seconds)],
+            ],
+        ),
         "",
     ]
     return "\n".join(lines)
+
+
+def render_table(header: list[str], rows: list[list[str]]) -> list[str]:
+    """Markdown table padded so columns line up in a terminal.
+
+    First column is left-aligned, the rest right-aligned (they hold numbers).
+    """
+    widths = [max(3, *(len(r[i]) for r in [header, *rows])) for i in range(len(header))]
+
+    def row(cells: list[str]) -> str:
+        padded = [c.ljust(widths[0]) if i == 0 else c.rjust(widths[i]) for i, c in enumerate(cells)]
+        return "| " + " | ".join(padded) + " |"
+
+    rule = ["-" * widths[0]] + ["-" * (w - 1) + ":" for w in widths[1:]]
+    return [row(header), "| " + " | ".join(rule) + " |", *(row(r) for r in rows)]
 
 
 def render_comparison(current: RunMeta, cur: RunMetrics, prev: RunMeta, prev_m: RunMetrics) -> str:
@@ -116,11 +134,11 @@ def render_comparison(current: RunMeta, cur: RunMetrics, prev: RunMeta, prev_m: 
         "",
         f"**{prev.run_name}** → **{current.run_name}**",
         "",
-        "| Metric | Previous | Current | Change |",
-        "| --- | --- | --- | --- |",
+        *render_table(
+            ["Metric", "Previous", "Current", "Change"],
+            [[label, _fmt(b), _fmt(a), pct_change(a, b)] for label, b, a in rows],
+        ),
     ]
-    for label, before, after in rows:
-        lines.append(f"| {label} | {_fmt(before)} | {_fmt(after)} | {pct_change(after, before)} |")
     if current.scenario_hash != prev.scenario_hash:
         lines += ["", HASH_MISMATCH_LINE]
     lines.append("")

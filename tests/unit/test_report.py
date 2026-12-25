@@ -11,6 +11,7 @@ from llm_probe.report import (
     pct_change,
     render_comparison,
     render_summary,
+    render_table,
 )
 
 _FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "benchmarks_sample.json"
@@ -118,3 +119,24 @@ def it_pct_change_is_na_on_none() -> None:
     assert pct_change(1.0, 1.0) == "+0.0%"
     assert pct_change(11.23, 10.0) == "+12.3%"
     assert pct_change(100.0, 200.0) == "-50.0%"
+
+
+def it_render_table_aligns_columns() -> None:
+    lines = render_table(
+        ["Metric", "Value"], [["TTFT p50 (ms)", "0.7"], ["Wall time (s)", "120.5"]]
+    )
+    assert lines == [
+        "| Metric        | Value |",
+        "| ------------- | ----: |",
+        "| TTFT p50 (ms) |   0.7 |",
+        "| Wall time (s) | 120.5 |",
+    ]
+
+
+def it_summary_and_comparison_tables_have_equal_width_rows() -> None:
+    summary = render_summary(_meta(), _metrics()).splitlines()
+    comparison = render_comparison(_meta("b"), _metrics(), _meta("a"), _metrics()).splitlines()
+    for text in (summary, comparison):
+        rows = [ln for ln in text if ln.startswith("|")]
+        assert len(rows) > 2
+        assert len({len(r) for r in rows}) == 1
