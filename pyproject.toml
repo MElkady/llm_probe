@@ -7,10 +7,7 @@ authors = [
     { name = "Mohamed Elkady", email = "mohamedelkady@gmail.com" }
 ]
 requires-python = ">=3.15"
-dependencies = ["guidellm>=0.7", "pyyaml>=6", "psutil>=6"]
-
-[project.optional-dependencies]
-gpu = ["nvidia-ml-py"]
+dependencies = ["guidellm>=0.7", "pyyaml>=6"]
 
 [project.scripts]
 llm-probe = "llm_probe.cli:main"
@@ -21,7 +18,6 @@ dev = [
     "ruff>=0.6",
     "ty>=1.0",
     "types-pyyaml>=6.0.12.20261220",
-    "types-psutil>=7.2.2.20261217",
 ]
 
 [build-system]

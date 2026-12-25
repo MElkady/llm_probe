@@ -53,7 +53,6 @@ class RunMeta:
     scenario_hash: str
     timestamp: str
     failed: bool
-    pid: int | None
 
 
 def extract_metrics(benchmarks_json: Path) -> RunMetrics:
