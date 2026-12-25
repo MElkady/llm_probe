@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import http.client
 import io
 import json
@@ -189,3 +190,39 @@ def it_proxy_estimates_without_usage() -> None:
     line = out.getvalue().strip()
     assert "in ?" in line
     assert "out ~2" in line
+
+
+class _GzipHandler(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        usage = {"prompt_tokens": 5, "completion_tokens": 2}
+        data = gzip.compress(json.dumps({"usage": usage}).encode())
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+def it_proxy_does_not_flag_compressed_body_as_failed() -> None:
+    stub = ThreadingHTTPServer(("127.0.0.1", 0), _GzipHandler)
+    stub.daemon_threads = True
+    thread = threading.Thread(target=stub.serve_forever, daemon=True)
+    thread.start()
+    out = io.StringIO()
+    try:
+        url = f"http://127.0.0.1:{stub.server_address[1]}"
+        with MeasuringProxy(url, 1, out) as proxy:
+            status, _ = _request(proxy.base_url, "POST", "/v1/chat/completions", BODY)
+    finally:
+        stub.shutdown()
+        stub.server_close()
+        thread.join(timeout=5)
+    assert status == 200
+    assert "FAILED" not in out.getvalue()
+    assert out.getvalue().strip().endswith("ok")
+

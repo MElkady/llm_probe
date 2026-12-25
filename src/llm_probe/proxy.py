@@ -114,7 +114,7 @@ class _Tracker:
         """Non-streaming response: usage comes from the JSON, TTFT is the total time."""
         try:
             usage = json.loads(body).get("usage")
-        except (json.JSONDecodeError, AttributeError):
+        except (ValueError, AttributeError):  # undecodable (e.g. gzip) or non-object body
             return
         if isinstance(usage, dict):
             self.input_tokens = usage.get("prompt_tokens")
