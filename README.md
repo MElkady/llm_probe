@@ -3,8 +3,8 @@
 Probe OpenAI-compatible inference servers (vLLM, llama.cpp, Ollama, TGI, …) with
 [GuideLLM](https://github.com/vllm-project/guidellm) using a curated set of
 realistic coding-assistant scenarios. Each run measures TTFT (p50/p95), output
-tokens/s, and request errors, samples the target's CPU/RSS/GPU while it runs,
-and writes a self-contained artifacts directory you can compare against later.
+tokens/s, and request errors, and writes a self-contained artifacts directory
+you can compare against later.
 
 "Stable" means the _server_ holds up — no crashes, no error bursts, no latency
 drift between runs. Point llm-probe at the same scenarios before and after a
@@ -14,14 +14,12 @@ quant swap, a driver update, or a flag change, and diff the two.
 
 ```bash
 uv sync                          # Python 3.15, pulls GuideLLM + deps
-uv sync --extra gpu              # adds nvidia-ml-py for GPU sampling (NVIDIA only)
 
 export LLM_PROBE_API_KEY=your-key
 uv run llm-probe run \
   --url http://localhost:1337/v1 \
   --run-name before-quant \
-  --streams 4 --requests 36 \
-  --pid $(pgrep -f vllm)         # optional: sample the server's resources
+  --streams 4 --requests 36
 ```
 
 Then, after your change:
@@ -32,7 +30,7 @@ uv run llm-probe run --url http://localhost:1337/v1 --run-name after-quant \
 ```
 
 Exit codes: `0` success, `1` the run failed (nonzero GuideLLM exit, timeout, or
-any errored request), `2` usage/config error (bad key, dead PID, unknown run).
+any errored request), `2` usage/config error (bad key, unknown run).
 
 ## Flags
 
@@ -43,7 +41,6 @@ any errored request), `2` usage/config error (bad key, dead PID, unknown run).
 | `--streams`      | `1`                   | Concurrent streams.                                                                      |
 | `--requests`     | `36`                  | Total requests; the scenario set is repeated to fill them.                               |
 | `--model`        | server's              | Model name override.                                                                     |
-| `--pid`          | —                     | Sample CPU/RSS/GPU of this PID's process tree during the run.                            |
 | `--api-key`      | `$LLM_PROBE_API_KEY`  | API key; written to a temp file for GuideLLM, deleted after.                             |
 | `--compare-with` | —                     | Previous run name; prints a side-by-side comparison table.                               |
 | `--scenarios`    | bundled `coding.yaml` | Coding scenarios; the default ships inside the package, so runs work from any directory. |
@@ -65,10 +62,6 @@ field. When the server sends none, output is estimated from the chunk count (`ou
 input shows `?`. Failed requests end with `FAILED (<status or error>)`. Use `--quiet` to skip
 the proxy.
 
-GPU sampling needs the `gpu` extra (`uv sync --extra gpu`) **and** an NVIDIA GPU
-with NVML — on Apple Silicon (or anywhere without `pynvml`), GPU columns degrade
-to `n/a` and nothing else changes.
-
 ## Results layout
 
 Each run writes `results/<run-name>/`:
@@ -77,14 +70,9 @@ Each run writes `results/<run-name>/`:
 results/before-quant/
 ├── benchmarks.json    # full GuideLLM report (the raw data)
 ├── benchmarks.html    # GuideLLM's visual report
-├── meta.json          # run name, URL, streams/requests, model, scenario hash, failed flag, PID
-├── summary.md         # human-readable summary (printed to stdout too)
-└── resources.csv      # per-second samples: timestamp_iso,cpu_percent,rss_bytes,gpu_*
+├── meta.json          # run name, URL, streams/requests, model, scenario hash, failed flag
+└── summary.md         # human-readable summary (printed to stdout too)
 ```
-
-`resources.csv` exists only with `--pid`; the summary gains a Resources section
-(mean/max CPU %, RSS, GPU) when sampling ran, plus a note if the process exited
-early.
 
 ## `--compare-with`
 

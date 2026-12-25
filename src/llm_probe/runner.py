@@ -14,13 +14,6 @@ from pathlib import Path
 
 from llm_probe.proxy import MeasuringProxy
 from llm_probe.report import RunMeta, RunMetrics, extract_metrics, render_summary
-from llm_probe.resources import (
-    ResourceSample,
-    ResourceSampler,
-    aggregate,
-    render_resources,
-    write_samples_csv,
-)
 
 DEFAULT_STREAMS = 1
 DEFAULT_REQUESTS = 36
@@ -80,12 +73,11 @@ def build_guidellm_command(cfg: RunConfig) -> list[str]:
 
 
 def probe(cfg: RunConfig, meta: RunMeta) -> RunMetrics:
-    """Run one probe: GuideLLM subprocess, resource sampling, meta + summary files.
+    """Run one probe: GuideLLM subprocess, meta + summary files.
 
     Mutates ``meta.failed`` (nonzero exit, timeout, or any errored request —
     GuideLLM exits 0 even when every request errors, so the exit code alone is
-    not enough). Sampler stop is in a ``finally`` so a failed run still gets its
-    resources recorded. The full GuideLLM output lands in ``guidellm.log``; a
+    not enough). The full GuideLLM output lands in ``guidellm.log``; a
     failed run prints one curated line to stderr instead of the raw dump.
     """
     run_dir = cfg.run_dir
@@ -95,15 +87,10 @@ def probe(cfg: RunConfig, meta: RunMeta) -> RunMetrics:
     ) as fh:
         fh.write(_repeated_jsonl(cfg))
         jsonl_path = Path(fh.name)
-    sampler: ResourceSampler | None = ResourceSampler(meta.pid) if meta.pid is not None else None
-    samples: list[ResourceSample] = []
-    exited_early = False
     failed = False
     output = ""
     try:
         # cfg.scenarios_jsonl holds the JSONL *content*; GuideLLM wants a path.
-        if sampler is not None:
-            sampler.start()
         try:
             with contextlib.ExitStack() as stack:
                 target = cfg.url
@@ -120,10 +107,6 @@ def probe(cfg: RunConfig, meta: RunMeta) -> RunMetrics:
         except subprocess.TimeoutExpired:
             failed = True
             output = f"guidellm timed out after {cfg.timeout_s} seconds"
-        finally:
-            if sampler is not None:
-                samples = sampler.stop()
-                exited_early = sampler.pid_exited_early
         # Full GuideLLM output goes to the run dir; stderr gets one curated line.
         log_path = run_dir / "guidellm.log"
         log_path.write_text(output, encoding="utf-8")
@@ -136,10 +119,6 @@ def probe(cfg: RunConfig, meta: RunMeta) -> RunMetrics:
         meta.failed = failed or metrics.errored > 0
         write_meta(run_dir, meta)
         summary = render_summary(meta, metrics)
-        if sampler is not None and meta.pid is not None:
-            stats = aggregate(samples, meta.pid, exited_early)
-            write_samples_csv(run_dir / "resources.csv", samples)
-            summary += "\n" + render_resources(stats)
         (run_dir / "summary.md").write_text(summary, encoding="utf-8")
         return metrics
     finally:
@@ -169,6 +148,8 @@ def write_meta(run_dir: Path, meta: RunMeta) -> None:
 
 def read_meta(run_dir: Path) -> RunMeta:
     data = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    # Older runs recorded a "pid" key.
+    data.pop("pid", None)
     return RunMeta(**data)
 
 

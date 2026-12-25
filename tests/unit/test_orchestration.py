@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import re
 import time
 from pathlib import Path
@@ -27,7 +26,6 @@ def _setup(
     *,
     requests: int = 4,
     streams: int = 1,
-    pid: int | None = None,
     run_name: str = "run",
     timeout_s: int = RUN_TIMEOUT_S,
     quiet: bool = False,
@@ -55,7 +53,6 @@ def _setup(
         scenario_hash="h1",
         timestamp="2026-12-20T12:00:00+00:00",
         failed=False,
-        pid=pid,
     )
     return cfg, meta
 
@@ -75,9 +72,7 @@ def it_probe_writes_meta_and_summary(tmp_path: Path) -> None:
     assert "TTFT p50" in summary
 
 
-def it_probe_prints_progress_lines(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def it_probe_prints_progress_lines(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     with FakeOpenAIServer() as server:
         cfg, meta = _setup(tmp_path, server.url, requests=4)
         probe(cfg, meta)
@@ -87,9 +82,7 @@ def it_probe_prints_progress_lines(
     assert meta.url == server.url
 
 
-def it_probe_quiet_prints_no_progress(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def it_probe_quiet_prints_no_progress(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     with FakeOpenAIServer() as server:
         cfg, meta = _setup(tmp_path, server.url, quiet=True)
         probe(cfg, meta)
@@ -130,17 +123,6 @@ def it_probe_fails_on_timeout(tmp_path: Path) -> None:
     assert "**Status:** FAILED" in (cfg.run_dir / "summary.md").read_text(encoding="utf-8")
 
 
-def it_probe_with_pid_records_resources(tmp_path: Path) -> None:
-    with FakeOpenAIServer() as server:
-        cfg, meta = _setup(tmp_path, server.url, pid=os.getpid())
-        start = time.monotonic()
-        probe(cfg, meta)
-        assert time.monotonic() - start < 120
-    assert (cfg.run_dir / "resources.csv").exists()
-    summary = (cfg.run_dir / "summary.md").read_text(encoding="utf-8")
-    assert "## Resources" in summary
-
-
 def it_new_run_dir_clears_stale_files(tmp_path: Path) -> None:
     run_dir = new_run_dir(tmp_path / "results", "run")
     (run_dir / "stale.txt").write_text("old", encoding="utf-8")
@@ -156,7 +138,7 @@ def it_new_run_dir_rejects_traversal(tmp_path: Path, name: str) -> None:
         new_run_dir(tmp_path, name)
 
 
-def it_read_meta_roundtrips_incl_pid(tmp_path: Path) -> None:
+def it_read_meta_roundtrips(tmp_path: Path) -> None:
     meta = RunMeta(
         run_name="r",
         url="http://x/v1",
@@ -166,7 +148,6 @@ def it_read_meta_roundtrips_incl_pid(tmp_path: Path) -> None:
         scenario_hash="h",
         timestamp="t",
         failed=True,
-        pid=4242,
     )
     write_meta(tmp_path, meta)
     assert read_meta(tmp_path) == meta

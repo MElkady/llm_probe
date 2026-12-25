@@ -27,7 +27,6 @@ def _meta(name: str = "run-a", scenario_hash: str = "abc123", failed: bool = Fal
         scenario_hash=scenario_hash,
         timestamp="2026-12-20T12:00:00+00:00",
         failed=failed,
-        pid=None,
     )
 
 

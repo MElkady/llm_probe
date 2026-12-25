@@ -2,11 +2,8 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
-import subprocess
 from pathlib import Path
 
-import psutil
 import pytest
 
 from llm_probe import cli
@@ -36,12 +33,6 @@ def _fake_probe(
     return calls
 
 
-def _dead_pid() -> int:
-    proc = subprocess.Popen(["true"])
-    proc.wait()
-    return proc.pid
-
-
 def it_exits_2_without_api_key(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -55,31 +46,7 @@ def it_exits_2_without_api_key(
     assert "LLM_PROBE_API_KEY" in capsys.readouterr().err
 
 
-def it_exits_2_on_dead_pid(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
-) -> None:
-    monkeypatch.setenv("LLM_PROBE_API_KEY", "k")
-    dead = _dead_pid()
-    rc = cli.main(
-        [
-            "run",
-            "--url",
-            "http://x/v1",
-            "--run-name",
-            "r",
-            "--pid",
-            str(dead),
-            "--results-dir",
-            str(tmp_path),
-        ]
-    )
-    assert rc == 2
-    assert str(dead) in capsys.readouterr().err
-
-
-def it_passes_streams_requests_and_pid_through(
+def it_passes_streams_and_requests_through(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -96,18 +63,15 @@ def it_passes_streams_requests_and_pid_through(
             "7",
             "--requests",
             "11",
-            "--pid",
-            str(os.getpid()),
             "--results-dir",
             str(tmp_path),
         ]
     )
     assert rc == 0
     assert len(calls) == 1
-    cfg, meta = calls[0]
+    cfg, _meta = calls[0]
     assert cfg.streams == 7
     assert cfg.requests == 11
-    assert meta.pid == os.getpid()
 
 
 def it_compare_with_unknown_run_exits_2(
@@ -154,7 +118,6 @@ def it_compare_flow_prints_comparison(
         scenario_hash="old-hash",
         timestamp="t",
         failed=False,
-        pid=None,
     )
     (prev_dir / "meta.json").write_text(json.dumps(dataclasses.asdict(prev_meta)), encoding="utf-8")
     cur_metrics = RunMetrics(
@@ -224,35 +187,6 @@ def it_exits_2_on_traversal_compare_with(
     )
     assert rc == 2
     assert "--compare-with" in capsys.readouterr().err
-
-
-def it_exits_2_on_inaccessible_pid(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
-) -> None:
-    monkeypatch.setenv("LLM_PROBE_API_KEY", "k")
-
-    class _Denied:
-        def cpu_percent(self, _: object) -> float:
-            raise psutil.AccessDenied()
-
-    monkeypatch.setattr(psutil, "Process", lambda pid: _Denied())
-    rc = cli.main(
-        [
-            "run",
-            "--url",
-            "http://x/v1",
-            "--run-name",
-            "r",
-            "--pid",
-            "1",
-            "--results-dir",
-            str(tmp_path),
-        ]
-    )
-    assert rc == 2
-    assert "--pid" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -326,7 +260,6 @@ def it_compare_with_prev_without_benchmarks_exits_2(
         scenario_hash="h",
         timestamp="t",
         failed=False,
-        pid=None,
     )
     (prev / "meta.json").write_text(json.dumps(dataclasses.asdict(prev_meta)), encoding="utf-8")
     rc = cli.main(
