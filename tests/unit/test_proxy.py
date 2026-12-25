@@ -1,8 +1,27 @@
 from __future__ import annotations
 
+import http.client
+import io
 import json
+import re
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 
-from llm_probe.proxy import RequestStats, SseEvent, format_line, parse_sse_line
+from fake_openai_server import FakeOpenAIServer
+
+from llm_probe.proxy import (
+    MeasuringProxy,
+    RequestStats,
+    SseEvent,
+    format_line,
+    parse_sse_line,
+)
+
+LINE_RE = re.compile(
+    r"^\[\s*(\d+)/(\d+)\] ttft (\d+ ms|-) \| (\S+) tok/s \| in (\S+) \| out (\S+) \| (.+)$"
+)
+BODY = json.dumps({"messages": [{"role": "user", "content": "hi"}], "stream": True})
 
 
 def _chunk(delta: dict[str, str], usage: dict[str, int] | None = None) -> bytes:
@@ -59,3 +78,114 @@ def it_parse_sse_line_ignores_non_events() -> None:
     assert parse_sse_line(b": ping") is None
     assert parse_sse_line(b"data: {bad") is None
     assert parse_sse_line(b"") is None
+
+
+def _request(base_url: str, method: str, path: str, body: str | None = None) -> tuple[int, bytes]:
+    parts = urlsplit(base_url)
+    conn = http.client.HTTPConnection(parts.hostname or "", parts.port, timeout=10)
+    try:
+        headers = {"Content-Type": "application/json"} if body is not None else {}
+        conn.request(method, path, body=body, headers=headers)
+        resp = conn.getresponse()
+        return resp.status, resp.read()
+    finally:
+        conn.close()
+
+
+def it_proxy_forwards_and_logs_one_line() -> None:
+    out = io.StringIO()
+    with FakeOpenAIServer() as server, MeasuringProxy(server.url, 4, out) as proxy:
+        status, data = _request(proxy.base_url, "POST", "/v1/chat/completions", BODY)
+    assert status == 200
+    assert b"Hel" in data
+    assert b"[DONE]" in data
+    lines = out.getvalue().splitlines()
+    assert len(lines) == 1
+    assert re.match(r"^\[1/4\] ttft \d+ ms \| .* tok/s \| in 8 \| out 3 \| ok$", lines[0])
+
+
+def it_proxy_keeps_upstream_path_prefix() -> None:
+    with FakeOpenAIServer() as server, MeasuringProxy(server.url + "/v1", 1, io.StringIO()) as p:
+        assert p.base_url.endswith("/v1")
+
+
+def it_proxy_passes_get_without_logging() -> None:
+    out = io.StringIO()
+    with FakeOpenAIServer() as server, MeasuringProxy(server.url, 4, out) as proxy:
+        status, data = _request(proxy.base_url, "GET", "/v1/models")
+    assert status == 200
+    assert json.loads(data)["data"][0]["id"] == "fake"
+    assert out.getvalue() == ""
+
+
+def it_proxy_logs_upstream_500() -> None:
+    out = io.StringIO()
+    with FakeOpenAIServer(erroring=True) as server, MeasuringProxy(server.url, 4, out) as proxy:
+        status, _ = _request(proxy.base_url, "POST", "/v1/chat/completions", BODY)
+    assert status == 500
+    assert out.getvalue().splitlines()[0].endswith("FAILED (500)")
+
+
+def it_proxy_returns_502_when_upstream_down() -> None:
+    out = io.StringIO()
+    with MeasuringProxy("http://127.0.0.1:9", 4, out) as proxy:
+        first, _ = _request(proxy.base_url, "POST", "/v1/chat/completions", BODY)
+        second, _ = _request(proxy.base_url, "POST", "/v1/chat/completions", BODY)
+    assert (first, second) == (502, 502)
+    lines = out.getvalue().splitlines()
+    assert len(lines) == 2
+    assert all("FAILED" in line for line in lines)
+
+
+def it_proxy_concurrent_lines_do_not_interleave() -> None:
+    out = io.StringIO()
+    with FakeOpenAIServer() as server, MeasuringProxy(server.url, 8, out) as proxy:
+        threads = [
+            threading.Thread(
+                target=_request, args=(proxy.base_url, "POST", "/v1/chat/completions", BODY)
+            )
+            for _ in range(8)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    lines = out.getvalue().splitlines()
+    assert len(lines) == 8
+    matches = [LINE_RE.match(line) for line in lines]
+    assert all(matches)
+    assert sorted(int(m.group(1)) for m in matches if m) == list(range(1, 9))
+
+
+class _NoUsageHandler(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for text in ("a", "b"):
+            chunk = {"choices": [{"index": 0, "delta": {"content": text}}]}
+            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+def it_proxy_estimates_without_usage() -> None:
+    stub = ThreadingHTTPServer(("127.0.0.1", 0), _NoUsageHandler)
+    stub.daemon_threads = True
+    thread = threading.Thread(target=stub.serve_forever, daemon=True)
+    thread.start()
+    out = io.StringIO()
+    try:
+        url = f"http://127.0.0.1:{stub.server_address[1]}"
+        with MeasuringProxy(url, 1, out) as proxy:
+            _request(proxy.base_url, "POST", "/v1/chat/completions", BODY)
+    finally:
+        stub.shutdown()
+        stub.server_close()
+        thread.join(timeout=5)
+    line = out.getvalue().strip()
+    assert "in ?" in line
+    assert "out ~2" in line

@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import sys
+import threading
+import time
 from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import TracebackType
+from typing import TextIO, cast
+from urllib.parse import urlsplit
+
+_HOP_BY_HOP = {"connection", "transfer-encoding", "keep-alive", "te", "trailer", "upgrade"}
+_DROP_REQUEST = _HOP_BY_HOP | {"host", "content-length"}
 
 
 @dataclass(frozen=True)
@@ -75,3 +86,170 @@ def parse_sse_line(line: bytes) -> SseEvent | None:
         input_tokens=usage.get("prompt_tokens"),
         output_tokens=usage.get("completion_tokens"),
     )
+
+
+class _Tracker:
+    """Accumulates timing and token data for one proxied request."""
+
+    def __init__(self) -> None:
+        self.start = time.monotonic()
+        self.first_content: float | None = None
+        self.content_events = 0
+        self.input_tokens: int | None = None
+        self.output_tokens: int | None = None
+        self.status: int | None = None
+        self.error: str | None = None
+
+    def on_event(self, event: SseEvent) -> None:
+        if event.has_content:
+            self.content_events += 1
+            if self.first_content is None:
+                self.first_content = time.monotonic()
+        if event.input_tokens is not None:
+            self.input_tokens = event.input_tokens
+        if event.output_tokens is not None:
+            self.output_tokens = event.output_tokens
+
+    def on_json_body(self, body: bytes) -> None:
+        """Non-streaming response: usage comes from the JSON, TTFT is the total time."""
+        try:
+            usage = json.loads(body).get("usage")
+        except (json.JSONDecodeError, AttributeError):
+            return
+        if isinstance(usage, dict):
+            self.input_tokens = usage.get("prompt_tokens")
+            self.output_tokens = usage.get("completion_tokens")
+        self.first_content = time.monotonic()
+
+    def stats(self) -> RequestStats:
+        duration = time.monotonic() - self.start
+        failed = self.error is not None or (self.status or 0) >= 400
+        estimated = self.output_tokens is None
+        output = self.content_events if estimated else self.output_tokens
+        return RequestStats(
+            ttft_s=None if self.first_content is None else self.first_content - self.start,
+            duration_s=duration,
+            input_tokens=self.input_tokens,
+            output_tokens=None if failed else output,
+            output_estimated=estimated,
+            status=self.status,
+            error=self.error,
+        )
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True  # in-flight handlers must not block shutdown
+
+    def __init__(self, upstream: str, total: int, out: TextIO) -> None:
+        parts = urlsplit(upstream)
+        self.scheme = parts.scheme
+        self.host = parts.hostname or ""
+        self.port = parts.port
+        self.prefix = parts.path.rstrip("/")
+        self.total = total
+        self.out = out
+        self.lock = threading.Lock()
+        self.finished = 0
+        super().__init__(("127.0.0.1", 0), _Handler)
+
+    def record(self, stats: RequestStats) -> None:
+        with self.lock:
+            self.finished += 1
+            print(format_line(self.finished, self.total, stats), file=self.out, flush=True)
+
+    def connect(self) -> http.client.HTTPConnection:
+        cls = http.client.HTTPSConnection if self.scheme == "https" else http.client.HTTPConnection
+        return cls(self.host, self.port)
+
+
+class _Handler(BaseHTTPRequestHandler):
+    @property
+    def _proxy(self) -> _Server:
+        return cast(_Server, self.server)
+
+    def do_GET(self) -> None:
+        self._forward(log=False)
+
+    def do_POST(self) -> None:
+        self._forward(log=True)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+    def _forward(self, *, log: bool) -> None:
+        tracker = _Tracker()
+        headers_sent = False
+        conn = self._proxy.connect()
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length) if length else None
+            headers = {k: v for k, v in self.headers.items() if k.lower() not in _DROP_REQUEST}
+            conn.request(self.command, self.path, body=body, headers=headers)
+            resp = conn.getresponse()
+            tracker.status = resp.status
+            self._send_head(resp)
+            headers_sent = True
+            self._relay(resp, tracker)
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            tracker.error = f"{type(exc).__name__}: {exc}"
+            if not headers_sent:
+                self._send_bad_gateway()
+        finally:
+            conn.close()
+            if log:
+                self._proxy.record(tracker.stats())
+
+    def _send_head(self, resp: http.client.HTTPResponse) -> None:
+        self.send_response(resp.status)
+        for key, value in resp.getheaders():
+            if key.lower() not in _HOP_BY_HOP:
+                self.send_header(key, value)
+        self.end_headers()
+
+    def _send_bad_gateway(self) -> None:
+        try:
+            self.send_response(502)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        except OSError:
+            pass
+
+    def _relay(self, resp: http.client.HTTPResponse, tracker: _Tracker) -> None:
+        if "text/event-stream" in (resp.getheader("Content-Type") or ""):
+            while line := resp.readline():
+                self.wfile.write(line)
+                self.wfile.flush()
+                if (event := parse_sse_line(line)) is not None:
+                    tracker.on_event(event)
+            return
+        data = resp.read()
+        self.wfile.write(data)
+        self.wfile.flush()
+        tracker.on_json_body(data)
+
+
+class MeasuringProxy:
+    """Local forwarding proxy that prints one progress line per finished POST."""
+
+    def __init__(self, upstream_url: str, total_requests: int, out: TextIO | None = None) -> None:
+        self._server = _Server(upstream_url, total_requests, out or sys.stderr)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    @property
+    def base_url(self) -> str:
+        port = self._server.server_address[1]
+        return f"http://127.0.0.1:{port}{self._server.prefix}"
+
+    def __enter__(self) -> MeasuringProxy:
+        self._thread.start()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=5)
