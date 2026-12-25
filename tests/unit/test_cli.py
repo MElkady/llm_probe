@@ -376,6 +376,19 @@ def it_bundled_scenarios_work_from_any_cwd(monkeypatch: pytest.MonkeyPatch, tmp_
     assert rc == 0
 
 
+@pytest.mark.parametrize(("extra", "expected"), [([], False), (["--quiet"], True)])
+def it_passes_quiet_through(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, extra: list[str], expected: bool
+) -> None:
+    monkeypatch.setenv("LLM_PROBE_API_KEY", "k")
+    calls = _fake_probe(monkeypatch)
+    rc = cli.main(
+        ["run", "--url", "http://x/v1", "--run-name", "r", "--results-dir", str(tmp_path), *extra]
+    )
+    assert rc == 0
+    assert calls[0][0].quiet is expected
+
+
 def it_exit_1_on_failed_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("LLM_PROBE_API_KEY", "k")
     _fake_probe(monkeypatch, failed=True)

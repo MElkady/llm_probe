@@ -49,6 +49,21 @@ any errored request), `2` usage/config error (bad key, dead PID, unknown run).
 | `--scenarios`    | bundled `coding.yaml` | Coding scenarios; the default ships inside the package, so runs work from any directory. |
 | `--results-dir`  | `./results`           | Where run artifacts land.                                                                |
 | `--timeout`      | `3600`                | Subprocess timeout in seconds (dead servers fail fast via errors, not this).             |
+| `--quiet`        | off                   | Skip the measuring proxy and the per-request progress lines.                             |
+
+## Live progress
+
+While a run is in progress, one line per finished request goes to stderr:
+
+```
+[ 7/36] ttft 412 ms | 38.2 tok/s | in 512 | out 256 | ok
+```
+
+A local proxy (`src/llm_probe/proxy.py`) sits between GuideLLM and the server and times each
+streamed response, adding one local hop to TTFT. Token counts come from the server's `usage`
+field. When the server sends none, output is estimated from the chunk count (`out ~256`) and
+input shows `?`. Failed requests end with `FAILED (<status or error>)`. Use `--quiet` to skip
+the proxy.
 
 GPU sampling needs the `gpu` extra (`uv sync --extra gpu`) **and** an NVIDIA GPU
 with NVML — on Apple Silicon (or anywhere without `pynvml`), GPU columns degrade

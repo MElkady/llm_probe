@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 
@@ -29,6 +30,7 @@ def _setup(
     pid: int | None = None,
     run_name: str = "run",
     timeout_s: int = RUN_TIMEOUT_S,
+    quiet: bool = False,
 ) -> tuple[RunConfig, RunMeta]:
     key_file = tmp_path / "api_key.txt"
     key_file.write_text("test-key", encoding="utf-8")
@@ -42,6 +44,7 @@ def _setup(
         scenarios_jsonl=to_guidellm_jsonl([Scenario("s1", None, "Say hello in five words.")]),
         run_dir=new_run_dir(tmp_path / "results", run_name),
         timeout_s=timeout_s,
+        quiet=quiet,
     )
     meta = RunMeta(
         run_name=run_name,
@@ -70,6 +73,28 @@ def it_probe_writes_meta_and_summary(tmp_path: Path) -> None:
     summary = (cfg.run_dir / "summary.md").read_text(encoding="utf-8")
     assert "**Status:** OK" in summary
     assert "TTFT p50" in summary
+
+
+def it_probe_prints_progress_lines(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with FakeOpenAIServer() as server:
+        cfg, meta = _setup(tmp_path, server.url, requests=4)
+        probe(cfg, meta)
+    lines = [ln for ln in capsys.readouterr().err.splitlines() if "ttft" in ln]
+    assert len(lines) == 4
+    assert all(re.match(r"^\[\d/4\] ttft ", ln) for ln in lines)
+    assert meta.url == server.url
+
+
+def it_probe_quiet_prints_no_progress(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with FakeOpenAIServer() as server:
+        cfg, meta = _setup(tmp_path, server.url, quiet=True)
+        probe(cfg, meta)
+    assert "ttft" not in capsys.readouterr().err
+    assert meta.failed is False
 
 
 def it_probe_marks_failed_on_erroring_server(tmp_path: Path) -> None:

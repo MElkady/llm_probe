@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import shutil
@@ -11,6 +12,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from llm_probe.proxy import MeasuringProxy
 from llm_probe.report import RunMeta, RunMetrics, extract_metrics, render_summary
 from llm_probe.resources import (
     ResourceSample,
@@ -37,6 +39,7 @@ class RunConfig:
     scenarios_jsonl: str
     run_dir: Path
     timeout_s: int = RUN_TIMEOUT_S
+    quiet: bool = False
 
 
 def default_max_errors(requests: int) -> int:
@@ -99,11 +102,19 @@ def probe(cfg: RunConfig, meta: RunMeta) -> RunMetrics:
     output = ""
     try:
         # cfg.scenarios_jsonl holds the JSONL *content*; GuideLLM wants a path.
-        cmd = build_guidellm_command(dataclasses.replace(cfg, scenarios_jsonl=str(jsonl_path)))
         if sampler is not None:
             sampler.start()
         try:
-            completed = subprocess.run(cmd, capture_output=True, text=True, timeout=cfg.timeout_s)
+            with contextlib.ExitStack() as stack:
+                target = cfg.url
+                if not cfg.quiet:
+                    target = stack.enter_context(MeasuringProxy(cfg.url, cfg.requests)).base_url
+                cmd = build_guidellm_command(
+                    dataclasses.replace(cfg, url=target, scenarios_jsonl=str(jsonl_path))
+                )
+                completed = subprocess.run(
+                    cmd, capture_output=True, text=True, timeout=cfg.timeout_s
+                )
             failed = completed.returncode != 0
             output = completed.stdout + completed.stderr
         except subprocess.TimeoutExpired:

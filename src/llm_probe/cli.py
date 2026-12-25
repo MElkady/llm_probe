@@ -98,6 +98,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default=RUN_TIMEOUT_S,
         help=f"Subprocess timeout in seconds (default: {RUN_TIMEOUT_S}).",
     )
+    run.add_argument(
+        "--quiet",
+        action="store_true",
+        help="Skip the measuring proxy and per-request progress lines.",
+    )
     return parser
 
 
@@ -209,6 +214,7 @@ def _run(args: argparse.Namespace) -> int:
             scenarios_jsonl=to_guidellm_jsonl(scenarios),
             run_dir=run_dir,
             timeout_s=args.timeout,
+            quiet=args.quiet,
         )
         metrics = probe(cfg, meta)
         print((run_dir / "summary.md").read_text(encoding="utf-8"))
