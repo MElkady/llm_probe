@@ -1,0 +1,154 @@
+{
+  "metadata": {
+    "guidellm_version": "0.9.0",
+    "platform": "darwin"
+  },
+  "config": {
+    "backends": [
+      {
+        "kind": "openai_http",
+        "target": "http://127.0.0.1:8931",
+        "request_format": "/v1/chat/completions"
+      }
+    ]
+  },
+  "benchmarks": [
+    {
+      "type_": "generative_benchmark",
+      "config": {
+        "profile": {
+          "kind": "concurrent",
+          "streams": 4
+        }
+      },
+      "metrics": {
+        "time_to_first_token_ms": {
+          "successful": {
+            "mean": 130.0,
+            "median": 120.0,
+            "mode": 0.0,
+            "variance": 900.0,
+            "std_dev": 30.0,
+            "min": 100.0,
+            "max": 160.0,
+            "count": 2,
+            "total_sum": 260.0,
+            "percentiles": {
+              "p001": 100.0,
+              "p01": 100.0,
+              "p05": 100.0,
+              "p10": 100.0,
+              "p25": 110.0,
+              "p50": 120.0,
+              "p75": 140.0,
+              "p90": 150.0,
+              "p95": 340.0,
+              "p99": 340.0,
+              "p999": 340.0
+            }
+          },
+          "errored": {
+            "mean": 0.0,
+            "median": 0.0,
+            "count": 0,
+            "percentiles": {
+              "p50": 0.0,
+              "p95": 0.0
+            }
+          },
+          "incomplete": {
+            "mean": 0.0,
+            "median": 0.0,
+            "count": 0,
+            "percentiles": {
+              "p50": 0.0,
+              "p95": 0.0
+            }
+          },
+          "total": {
+            "mean": 130.0,
+            "median": 120.0,
+            "count": 2,
+            "percentiles": {
+              "p50": 120.0,
+              "p95": 340.0
+            }
+          }
+        },
+        "output_tokens_per_second": {
+          "successful": {
+            "mean": 42.5,
+            "median": 42.5,
+            "count": 2,
+            "percentiles": {
+              "p50": 42.5,
+              "p95": 42.5
+            }
+          },
+          "errored": {
+            "mean": 0.0,
+            "median": 0.0,
+            "count": 0,
+            "percentiles": {
+              "p50": 0.0,
+              "p95": 0.0
+            }
+          },
+          "incomplete": {
+            "mean": 0.0,
+            "median": 0.0,
+            "count": 0,
+            "percentiles": {
+              "p50": 0.0,
+              "p95": 0.0
+            }
+          },
+          "total": {
+            "mean": 42.5,
+            "median": 42.5,
+            "count": 2,
+            "percentiles": {
+              "p50": 42.5,
+              "p95": 42.5
+            }
+          }
+        }
+      },
+      "requests": {
+        "successful": [
+          {
+            "type_": "generative_request_stats",
+            "request_id": "aaa",
+            "response_id": "chatcmpl-a",
+            "output": "hello there",
+            "info": {
+              "latency": {
+                "time_to_first_token_ms": 100.0
+              }
+            }
+          },
+          {
+            "type_": "generative_request_stats",
+            "request_id": "bbb",
+            "response_id": "chatcmpl-b",
+            "output": "general kenobi",
+            "info": {
+              "latency": {
+                "time_to_first_token_ms": 160.0
+              }
+            }
+          }
+        ],
+        "errored": [],
+        "incomplete": null,
+        "total": null
+      },
+      "start_time": 1797802648.0,
+      "end_time": 1797802660.5,
+      "duration": 12.5,
+      "warmup_duration": 0.1,
+      "cooldown_duration": 0.1
+    }
+  ],
+  "conclusions": []
+}

@@ -1,0 +1,169 @@
+version: 1
+scenarios:
+  - name: gen-lru-cache
+    prompt: |
+      Implement a least-recently-used cache in Python named LRUCache with:
+      - LRUCache(max_size: int), raising ValueError when max_size < 1
+      - get(key) -> int | None, O(1)
+      - put(key, value), O(1), evicting the least recently used entry when full
+      Use an OrderedDict or a doubly linked list plus a dict — state the
+      complexity of each operation. Include three short example usages and a
+      pytest covering eviction order and value updates.
+
+  - name: fix-off-by-one-parser
+    system: You are a senior Python engineer.
+    prompt: |
+      This CSV parser drops the last row of every file. Find the bug, fix it,
+      and explain in two sentences what was wrong.
+
+      ```python
+      def parse_rows(text: str) -> list[list[str]]:
+          lines = text.splitlines()
+          rows = []
+          for i in range(len(lines) - 1):
+              if lines[i].strip():
+                  rows.append([cell.strip() for cell in lines[i].split(",")])
+          return rows
+      ```
+
+  - name: refactor-class-to-dataclass
+    system: You are a staff Python engineer.
+    prompt: |
+      Refactor this class into a frozen dataclass with methods. Keep the public
+      API working: ServicePoint.name, ServicePoint.labels() and the repr stay
+      readable, and validation moves into __post_init__.
+
+      ```python
+      class ServicePoint:
+          def __init__(self, name: str, weight: float, region: str) -> None:
+              if not name:
+                  raise ValueError("name required")
+              if weight <= 0:
+                  raise ValueError("weight must be positive")
+              self._name = name
+              self._weight = weight
+              self._region = region
+
+          @property
+          def name(self) -> str:
+              return self._name
+
+          def labels(self) -> list[str]:
+              return [self._name, self._region, f"{self._weight:g}kg"]
+      ```
+
+  - name: explain-git-diff
+    prompt: |
+      Explain this diff to a colleague who has never seen the codebase. What
+      behaviour changes, what stays the same, and what could break?
+
+      ```diff
+      --- a/auth/middleware.py
+      +++ b/auth/middleware.py
+      @@ -12,7 +12,9 @@ def authenticate(request):
+      -    token = request.headers.get("Authorization")
+      -    if token is None:
+      +    header = request.headers.get("authorization", "")
+      +    token = header.removeprefix("Bearer ").strip() or None
+      +    if token is None:
+      -        return deny(request, "missing token")
+      +        return deny(request, "missing bearer token")
+           claims = decode(token)
+      ```
+
+  - name: sql-multi-join
+    prompt: |
+      Tables: customers(id, name, region), orders(id, customer_id, placed_at,
+      status), order_items(order_id, product_id, qty, unit_price),
+      products(id, name). Write one PostgreSQL query returning, per region, the
+      top three products by revenue over the last 30 days, counting only orders
+      with status = 'paid'. Omit regions with no sales.
+
+  - name: regex-nginx-log
+    prompt: |
+      One Python `re` regex that pulls method, path, status and bytes out of an
+      nginx combined log line, with bytes as int | None when the field is "-":
+
+      ```
+      10.0.0.7 - - [20/Dec/2026:11:02:33 +0000] "GET /api/v1/models HTTP/1.1" 200 512
+      ```
+
+  - name: pytest-parametrize-discount
+    system: You are a senior Python engineer.
+    prompt: |
+      Write a parametrized pytest for this discount function. Cover the
+      boundary at the free-shipping threshold, a stacked discount capped at the
+      cap, and an unknown tier. Put the expected value in each parametrize id.
+
+      ```python
+      def shipping(discount_pct: int, subtotal: float) -> float:
+          """10% off subtotal; free shipping over 100; discount capped at 25%."""
+      ```
+
+  - name: sync-to-async-retry
+    prompt: |
+      Convert this blocking retry loop to asyncio. Keep the same semantics: up
+      to 4 attempts, exponential backoff starting at 0.5 s and doubling each
+      time, re-raise the last exception after the final failure. Use
+      asyncio.sleep and make the injected `call` an async callable.
+
+      ```python
+      def fetch_with_retry(call, attempts=4):
+          delay = 0.5
+          for attempt in range(attempts):
+              try:
+                  return call()
+              except TransientError:
+                  if attempt == attempts - 1:
+                      raise
+                  time.sleep(delay)
+                  delay *= 2
+      ```
+
+  - name: pr-review-snippet
+    system: You are reviewing a colleague's pull request. Be concrete — point
+      at lines, name the failure mode, suggest the fix.
+    prompt: |
+      Review this handler. The reporter says two concurrent requests for the
+      same report id sometimes get each other's results.
+
+      ```python
+      _cache: dict[str, Report] = {}
+
+      def get_report(report_id: str) -> Report:
+          report = _cache.get(report_id)
+          if report is None:
+              report = build_report(report_id)
+              _cache[report_id] = report
+          return report
+      ```
+
+  - name: dockerfile-compose
+    prompt: |
+      Write a Dockerfile and a docker-compose.yml for a FastAPI app (app/main.py,
+      uvicorn on port 8000) with redis for caching. Multi-stage build, non-root
+      user, healthcheck hitting /healthz; compose wires redis with a named
+      volume and depends_on with condition service_healthy.
+
+  - name: pandas-cleanup
+    prompt: |
+      Clean this dataframe: strip whitespace from category strings, drop exact
+      duplicate rows, coerce placed_at to datetime with bad values as NaT, drop
+      rows whose customer_id is null, and make qty int64. Return the pipeline as
+      one chainable expression plus the reasoning for each step.
+
+      ```python
+      df = pd.DataFrame({
+          "category": [" Books ", "books", "Books", " toys"],
+          "customer_id": [1, 1, None, 2],
+          "placed_at": ["2026-12-01", "2026-12-01", "not-a-date", "2026-11-30"],
+          "qty": [1.0, 1.0, 2.0, 3.0],
+      })
+      ```
+
+  - name: cursor-pagination
+    prompt: |
+      Implement cursor pagination over a list of dicts sorted by created_at:
+      encode_cursor(row) -> str (opaque base64 of the sort key), decode_cursor,
+      and page(rows, cursor, size) -> tuple[list[dict], str | None]. The cursor
+      must survive a process restart and reject garbage with ValueError.

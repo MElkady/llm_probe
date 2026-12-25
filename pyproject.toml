@@ -1,0 +1,60 @@
+[project]
+name = "llm-probe"
+version = "0.1.0"
+description = "Probe OpenAI-compatible inference servers with GuideLLM."
+readme = "README.md"
+authors = [
+    { name = "Mohamed Elkady", email = "mohamedelkady@gmail.com" }
+]
+requires-python = ">=3.15"
+dependencies = ["guidellm>=0.7", "pyyaml>=6", "psutil>=6"]
+
+[project.optional-dependencies]
+gpu = ["nvidia-ml-py"]
+
+[project.scripts]
+llm-probe = "llm_probe.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "ty>=1.0",
+    "types-pyyaml>=6.0.12.20261220",
+    "types-psutil>=7.2.2.20261217",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+target-version = "py315"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "C90"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ty.environment]
+python-version = "3.15"
+
+[tool.ty.src]
+include = ["src", "tests"]
+
+# Approximate mypy --strict. ty's defaults already cover most of it;
+# these are the strict-only rules ty leaves off.
+# https://docs.astral.sh/ty/coming-from-mypy-or-pyright/
+[tool.ty.rules]
+dynamic-function-decorator-return = "error"
+missing-type-argument = "error"
+possibly-unresolved-reference = "warn"
+unsound-return = "error"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]
+pythonpath = ["src"]
+python_functions = ["test*", "it*"]
+addopts = ["--strict-markers"]
